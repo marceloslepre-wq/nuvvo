@@ -9,9 +9,12 @@
 // - Ao logar com a senha provisória, o frontend direciona direto para a
 //   página de troca de senha (/admin/reset-password) via ProtectedRoute.
 
-const TEMP_PASSWORD_LENGTH = 10
-
 routerAdd('POST', '/backend/v1/forgot-password', (e) => {
+  // Toda constante/função fica INLINE no corpo do callback: a JSVM do
+  // PocketBase executa callbacks em um pool separado, onde declarações de
+  // nível superior do arquivo NÃO são acessíveis (Hook scoping error).
+  const TEMP_PASSWORD_LENGTH = 10
+
   const body = e.requestInfo().body || {}
   const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
   if (!email) return e.badRequestError('Informe um e-mail válido')
