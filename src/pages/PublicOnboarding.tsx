@@ -29,6 +29,9 @@ import {
 } from '@/lib/nuvvo-google-ads'
 import { maskCpfOrCnpj, validateCpfOrCnpj } from '@/lib/document-validation'
 
+// normaliza documento para comparação (apenas dígitos)
+const normalizeDoc = (v: string) => (v || '').replace(/\D/g, '')
+
 export default function PublicOnboarding() {
   const [searchParams] = useSearchParams()
   const preSelectedPlanId = searchParams.get('plano')
@@ -59,6 +62,8 @@ export default function PublicOnboarding() {
     password?: string
     planId?: string
   }>({})
+  // Documentos já cadastrados (para pré-checagem local de duplicidade)
+  const [existingDocs, setExistingDocs] = useState<string[]>([])
 
   // Refs para cada campo para scroll suave ao primeiro erro
   const fieldRefs = {
@@ -95,6 +100,20 @@ export default function PublicOnboarding() {
     // Carregar Pixel Sholver e Tag Google Ads (AW-18513891486) na página /cadastro
     ensureSholverPixelLoaded()
     ensureNuvvoGoogleAdsLoaded()
+
+    // Pré-checagem local de documento duplicado (a validação final é no backend):
+    // carrega apenas os dígitos dos documentos já cadastrados
+    let cancelled = false
+    pb.collection('tenants')
+      .getFullList({ fields: 'document_cnpj' })
+      .then((rows) => {
+        if (cancelled) return
+        setExistingDocs(rows.map((r: any) => r.document_cnpj || '').filter(Boolean))
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
 
     getPlans()
       .then((list) => {
@@ -141,6 +160,12 @@ export default function PublicOnboarding() {
       setErrors((prev) => ({ ...prev, cnpj: undefined }))
     }
   }
+
+  // Pré-checagem local (com o backend cobrindo a validação final): compara
+  // apenas os DÍGITOS do documento com os documentos de contas existentes
+  const digits = normalizeDoc(cnpj)
+  const isDuplicateDocFrontend =
+    digits !== '' && existingDocs.some((d) => normalizeDoc(d) === digits)
 
   const handleEmailChange = (val: string) => {
     setEmail(val)
@@ -239,6 +264,11 @@ export default function PublicOnboarding() {
       if (!docValidation.isValid) {
         newErrors.cnpj =
           docValidation.error || 'Documento inválido. Verifique os números digitados.'
+      } else if (isDuplicateDocFrontend) {
+        // TRAVA DE CNPJ/CPF DUPLICADO (pré-checagem; a validação final é no backend):
+        // nega o cadastro, mostra mensagem clara e direciona para o login
+        newErrors.cnpj =
+          'Este CNPJ/CPF já está cadastrado no programa. Faça login para acessar sua conta.'
       }
     }
 
@@ -297,6 +327,11 @@ export default function PublicOnboarding() {
     } catch (err: any) {
       const rawMsg = err?.message || 'Não foi possível concluir o cadastro.'
       const lowerMsg = rawMsg.toLowerCase()
+      const isDuplicateDoc =
+        lowerMsg.includes('cnpj/cpf') ||
+        lowerMsg.includes('documento duplicado') ||
+        (lowerMsg.includes('cnpj') && lowerMsg.includes('cadastrado')) ||
+        (lowerMsg.includes('cpf') && lowerMsg.includes('cadastrado'))
 
       const backendErrors: Record<string, string | undefined> = {}
 
@@ -311,6 +346,11 @@ export default function PublicOnboarding() {
         lowerMsg.includes('ja esta em uso')
       ) {
         backendErrors.slug = 'Este subdomínio já está em uso. Escolha outro.'
+      } else if (isDuplicateDoc) {
+        // TRAVA DE CNPJ/CPF DUPLICADO: negar cadastro, avisar na própria
+        // página e direcionar para a página de login
+        backendErrors.cnpj =
+          'Este CNPJ/CPF já está cadastrado no programa. Faça login para acessar sua conta.'
       } else if (
         lowerMsg.includes('e-mail') ||
         lowerMsg.includes('email') ||
@@ -338,6 +378,19 @@ export default function PublicOnboarding() {
       if (Object.keys(backendErrors).length > 0) {
         setErrors((prev) => ({ ...prev, ...backendErrors }))
         scrollToFirstError(backendErrors)
+      }
+
+      if (isDuplicateDoc) {
+        // Duplicado: nega o cadastro, avisa na própria página e
+        // DIRECIONA para a página de login
+        toast({
+          title: 'CNPJ/CPF já cadastrado',
+          description:
+            'Este documento já possui cadastro no programa. Você será direcionado ao login.',
+          variant: 'destructive',
+        })
+        setTimeout(() => navigate('/admin/login'), 2000)
+        return
       }
 
       toast({
@@ -529,9 +582,16 @@ export default function PublicOnboarding() {
                   errors.cnpj ? 'border-red-500 focus-visible:ring-red-500' : 'border-slate-300'
                 }`}
               />
-              {errors.cnpj && (
+              {errors.cnpj ? (
                 <p className="text-red-600 text-[11px] mt-1 font-medium">{errors.cnpj}</p>
-              )}
+              ) : isDuplicateDocFrontend ? (
+                <p className="text-red-600 text-[11px] mt-1 font-medium">
+                  Este CNPJ/CPF já está cadastrado no programa.{' '}
+                  <Link to="/admin/login" className="font-bold underline hover:text-red-700">
+                    Ir para o login
+                  </Link>
+                </p>
+              ) : null}
             </div>
 
             {/* 4. E-mail do Administrador */}

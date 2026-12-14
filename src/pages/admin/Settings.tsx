@@ -1274,6 +1274,11 @@ export default function AdminSettings() {
                     }),
                     headers: { 'Content-Type': 'application/json' },
                   })
+                  // Após editar o próprio usuário, refresca a sessão para que
+                  // flags como needs_password_reset reflitam imediatamente
+                  if (editingUser.id === user?.id) {
+                    await pb.collection('users').authRefresh()
+                  }
                 } catch (err: any) {
                   toast({
                     title: 'Erro',

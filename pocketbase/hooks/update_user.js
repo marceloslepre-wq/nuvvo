@@ -47,6 +47,11 @@ routerAdd(
     // Permitir troca de senha pelo próprio usuário ou pelo master
     if (typeof body.password === 'string' && body.password.length >= 8) {
       record.setPassword(body.password)
+      // Ao trocar a senha com sucesso, limpa a flag de "precisa trocar senha"
+      // (recuperação com senha provisória) e libera o fluxo normal do painel
+      if (record.getBool('needs_password_reset')) {
+        record.set('needs_password_reset', false)
+      }
     }
 
     if (typeof body.tenant === 'string') {

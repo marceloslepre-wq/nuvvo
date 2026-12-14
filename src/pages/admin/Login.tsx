@@ -34,7 +34,9 @@ export default function AdminLogin() {
     if (error) {
       toast({ title: 'Erro', description: 'E-mail ou senha inválidos.', variant: 'destructive' })
     } else {
-      // Todos os usuários (inclusive Master) entram no painel gerencial normal do sistema
+      // Se a conta marcou "precisa trocar senha" (ex.: senha provisória da
+      // recuperação), o ProtectedRoute leva direto para /admin/reset-password;
+      // aqui mantemos o destino padrão do fluxo já aprovado.
       navigate('/admin/dashboard')
     }
   }
@@ -47,15 +49,13 @@ export default function AdminLogin() {
     }
     setLoading(true)
     try {
-      const res = await pb.send('/backend/v1/forgot-password', {
+      await pb.send('/backend/v1/forgot-password', {
         method: 'POST',
         body: JSON.stringify({ email }),
       })
       toast({
         title: 'Recuperação',
-        description: res.temp_password
-          ? `Senha temporária: ${res.temp_password}`
-          : 'Se o e-mail existir, uma senha foi enviada.',
+        description: 'Se o e-mail estiver cadastrado, você receberá a senha provisória por e-mail.',
         duration: 10000,
       })
       setIsForgot(false)

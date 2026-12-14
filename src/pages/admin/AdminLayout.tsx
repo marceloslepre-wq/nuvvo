@@ -66,6 +66,17 @@ export default function AdminLayout() {
   const blockCheck = isTenantBlocked(activeAdminTenant)
   const shouldBlock = blockCheck.blocked && !isMaster
 
+  // SENHA PROVISÓRIA (recuperação de acesso): enquanto a conta estiver marcada
+  // como "precisa trocar senha", segura o painel aqui — o usuário é levado
+  // direto à página de edição do usuário para trocar a senha antes de ver
+  // qualquer outra parte do sistema.
+  const needsPasswordReset = Boolean(user?.needs_password_reset)
+  useEffect(() => {
+    if (needsPasswordReset && pathname !== '/admin/reset-password') {
+      navigate('/admin/reset-password', { replace: true })
+    }
+  }, [needsPasswordReset, pathname, navigate])
+
   const links = [
     {
       to: '/admin/dashboard',

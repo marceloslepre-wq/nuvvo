@@ -83,6 +83,43 @@ routerAdd('POST', '/backend/v1/public/onboarding', (e) => {
     return e.badRequestError('Este e-mail já está cadastrado')
   } catch (_) {}
 
+  // TRAVA de CNPJ/CPF duplicado — compara apenas os DÍGITOS do documento,
+  // cobrindo máscara/espaços e também CNPJ vs CPF quando a numeração coincide.
+  // A validação final é sempre no backend, na criação da conta.
+  if (cleanDoc) {
+    try {
+      const rows = $app
+        .db()
+        .newQuery(
+          "SELECT id, name FROM tenants WHERE REPLACE(REPLACE(REPLACE(REPLACE(document_cnpj, '.', ''), '-', ''), '/', ''), ' ', '') = {:doc} LIMIT 1",
+        )
+        .bind({ doc: cleanDoc })
+        .all()
+      if (rows && rows.length > 0) {
+        return e.badRequestError(
+          'Este CNPJ/CPF já está cadastrado no programa. Se já possui conta, faça login.',
+        )
+      }
+    } catch (dupErr) {
+      // Fallback: consulta via API de records caso a consulta SQL falhe
+      try {
+        const all = $app.findRecordsByFilter('tenants', 'document_cnpj != ""', '-created', 500, 0)
+        for (const t of all) {
+          const digits = (t.getString('document_cnpj') || '').replace(/\D/g, '')
+          if (digits && digits === cleanDoc) {
+            return e.badRequestError(
+              'Este CNPJ/CPF já está cadastrado no programa. Se já possui conta, faça login.',
+            )
+          }
+        }
+      } catch (_) {}
+      console.log(
+        '[Onboarding] Verificação de documento duplicado falhou: ' +
+          (dupErr ? dupErr.message : String(dupErr)),
+      )
+    }
+  }
+
   // Buscar plano selecionado ou padrão
   let selectedPlan = null
   if (planId) {
